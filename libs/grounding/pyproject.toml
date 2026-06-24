@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "grounding"
+version = "0.1.0"
+description = "Shared RAG + grounding-contract library for the childcare compliance-document SaaS."
+requires-python = ">=3.11"
+dependencies = []  # core is pure-stdlib by design
+
+[project.optional-dependencies]
+# Real local models (zero-egress). Heavy; only needed to run actual embeddings/reranking.
+bge = ["sentence-transformers>=3.0"]
+# The single sanctioned egress.
+anthropic = ["anthropic>=0.40"]
+dev = ["pytest>=8.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["grounding"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
