@@ -1,0 +1,9 @@
+# Install the local libs editable first (they pull psycopg + dotenv):
+#   pip install -e "../libs/grounding[bge,anthropic]" -e ../libs/appcore
+# For a fully offline demo (no model download, no API key) use instead:
+#   pip install -e ../libs/grounding -e ../libs/appcore   (and set EMBEDDING_PROVIDER=fake, LLM_PROVIDER=stub)
+#
+# API web framework deps:
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
