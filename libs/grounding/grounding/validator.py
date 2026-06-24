@@ -212,8 +212,10 @@ def enforce_unsupported(draft: Draft, result: ValidationResult) -> Draft:
     new_segments: list[DraftSegment] = []
     for idx, seg in enumerate(draft.segments):
         if idx in bad_idx and seg.type == SegmentType.FRAMEWORK_CLAIM:
+            # Drop the (unresolved/missing) citations and mark unsupported so the claim is shown
+            # as "⚠ unsupported — educator to confirm" rather than carrying a broken citation.
             new_segments.append(
-                DraftSegment(type=seg.type, text=seg.text, citations=list(seg.citations), unsupported=True)
+                DraftSegment(type=seg.type, text=seg.text, citations=[], unsupported=True)
             )
         else:
             new_segments.append(seg)
