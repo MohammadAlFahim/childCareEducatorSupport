@@ -1,0 +1,12 @@
+# Worker deps. Install the local libs editable (they pull psycopg, dotenv, etc.):
+#
+#   pip install -e "../libs/grounding[bge]" -e ../libs/appcore
+#
+# `[bge]` installs sentence-transformers (torch) for real local embeddings. For a fully
+# offline demo, set EMBEDDING_PROVIDER=fake in .env and you can install without [bge]:
+#
+#   pip install -e ../libs/grounding -e ../libs/appcore
+#
+# Explicit pins below are a fallback if you don't use the editable installs above.
+psycopg[binary]>=3.1
+python-dotenv>=1.0
