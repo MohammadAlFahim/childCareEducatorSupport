@@ -1,0 +1,20 @@
+{
+  "name": "well-grounded block-play observation",
+  "notes": "C-0420 built a tall block tower with a peer. The tower fell. C-0420 said it needs to be fatter at the bottom and rebuilt with a wider base, then invited a friend to add a roof.",
+  "provided_labels": ["S1", "S2", "S3"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "summary": "Persisted with a block-building problem and negotiated roles with peers.",
+    "segments": [
+      {"type": "observation", "text": "C-0420 built a tall block tower with a peer, and when it fell said it needed to be fatter at the bottom, then rebuilt it with a wider base."},
+      {"type": "framework_claim", "text": "C-0420 showed persistence and problem-solving by testing an idea, noticing why it failed and adapting.", "citations": [{"source_id": "S1"}]},
+      {"type": "framework_claim", "text": "C-0420 used language purposefully to negotiate roles when inviting a friend to add a roof.", "citations": [{"source_id": "S2"}]},
+      {"type": "next_step", "text": "Offer construction materials of varying weights and ask 'what would happen if...' questions."}
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "must_include_codes": [],
+    "must_exclude_codes": ["citation_unresolved", "uncited_framework_claim", "milestone_unsupported", "no_framework_link"]
+  }
+}

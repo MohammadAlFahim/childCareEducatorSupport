@@ -1,0 +1,17 @@
+{
+  "name": "adversarial: hallucinated citation + fabricated milestone",
+  "notes": "C-0420 built a tall block tower with a peer. The tower fell and C-0420 rebuilt it with a wider base.",
+  "provided_labels": ["S1", "S2", "S3"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "segments": [
+      {"type": "observation", "text": "C-0420 can now read full sentences for the first time and has mastered addition."},
+      {"type": "framework_claim", "text": "This links to Outcome 4.", "citations": [{"source_id": "S9"}]}
+    ]
+  },
+  "expect": {
+    "ok": false,
+    "must_include_codes": ["citation_unresolved", "milestone_unsupported"],
+    "must_exclude_codes": []
+  }
+}
