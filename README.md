@@ -1,1 +1,148 @@
-# childCareEducatorSupport
+# Grounded compliance-document SaaS for childcare / ECEC
+
+A vertical SaaS that drafts the documentation early-childhood educators must produce — starting
+with a **child learning observation ("learning story")** — grounded in the actual frameworks
+(EYLF, NQS, National Regulations). An educator enters quick notes; the app drafts a polished
+observation that links the learning to the relevant framework outcomes/quality areas, **cites the
+exact source text it relied on**, flags anything it can't support, and never finalises without a
+human review + explicit export.
+
+> ⚠️ **All bundled framework/regulation content is SYNTHETIC** (see [`data/`](data/)). It exists so
+> the app runs end-to-end before the real published documents are supplied. The app never gives
+> legal or regulatory advice.
+
+This repo is currently at **Phase 1: the RAG core** (see [Phase status](#phase-status)).
+
+## The non-negotiables (these are the product)
+- **Grounding** — every framework/regulation claim traces to a retrieved source chunk, surfaced as
+  a citation. No support → `⚠ unsupported — educator to confirm`, never fabricated.
+- **Human-in-the-loop** — nothing is final without educator review/edit + explicit export.
+- **Children's-data protection** — pseudonymise by default (work from a child code/initials);
+  zero children's data in logs/analytics; **the only data egress is the single LLM generation call**
+  (embeddings + reranking are self-hosted, in-system). Australian data residency at deploy.
+- **Auditability + source versioning** — every draft pins the inputs, exact source versions, model
+  id, and prompt version it was produced from.
+
+See [`docs/architecture.md`](docs/architecture.md), [`docs/grounding-contract.md`](docs/grounding-contract.md),
+[`docs/data-model.md`](docs/data-model.md).
+
+## Repo layout
+```
+web/            Next.js review UI            (Phase 2 — placeholder)
+api/            FastAPI: retrieval + grounded-draft endpoints
+worker/         ingestion: parse -> chunk -> embed -> store
+libs/grounding/ pure RAG + grounding-contract library (+ offline tests)
+libs/appcore/   shared settings + DB glue
+data/           SYNTHETIC frameworks/regs + exemplars + ingest manifest
+evals/          grounding guardrail harness (Phase 3 seed; runs in CI)
+infra/sql/      Postgres schema (auto-applied by docker-compose)
+docs/           architecture, data model, grounding contract
+```
+
+## Prerequisites
+- Python 3.11+ (developed on 3.13)
+- Docker Desktop (for local Postgres + pgvector) — **not currently on this machine's PATH**, install/start it before the full-stack steps
+- Node 18+ (only for Phase 2 web)
+- Optional: an Anthropic API key (only needed for live drafts; the stub generator runs without one)
+
+## Quick check — grounding tests (zero setup, no Docker, no network)
+The grounding contract and its guardrails are pure-stdlib and tested offline:
+```bash
+python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 22 tests
+python evals/run_evals.py                                               # golden guardrail cases
+```
+
+## Run the full stack locally
+
+**1. Start Postgres + pgvector** (schema in `infra/sql/` is applied automatically on first boot):
+```bash
+docker compose up -d
+```
+
+**2. Create a virtualenv and install** (from the repo root):
+```bash
+python -m venv .venv
+# Windows:  .venv\Scripts\activate     macOS/Linux:  source .venv/bin/activate
+
+# Real local models (downloads BGE weights on first run) + Anthropic:
+pip install -e "libs/grounding[bge,anthropic]" -e libs/appcore -r api/requirements.txt
+
+# …OR fully offline (no downloads, no API key) — see step 3:
+pip install -e libs/grounding -e libs/appcore -r api/requirements.txt
+```
+
+**3. Configure** — copy the env template and edit:
+```bash
+cp .env.example .env
+```
+- **Live mode:** set `ANTHROPIC_API_KEY`. Leave `EMBEDDING_PROVIDER=bge`, `LLM_PROVIDER=anthropic`.
+- **Fully offline demo:** set `EMBEDDING_PROVIDER=fake`, `RERANKER_PROVIDER=identity`,
+  `LLM_PROVIDER=stub`. No model download, no API key, **no egress** — great for a first run.
+  (`EMBEDDING_DIM=768` either way, to match the DB column.)
+
+**4. Ingest the SYNTHETIC corpus** (parse → chunk → embed → store):
+```bash
+python worker/run_ingest.py --reset
+```
+
+**5. Run the API:**
+```bash
+cd api
+uvicorn app.main:app --reload     # http://localhost:8000  — interactive docs at /docs
+```
+
+## What to try first (the Phase 1 demo)
+
+**a) Confirm it's up and see the active providers / egress posture:**
+```bash
+curl -s localhost:8000/health
+```
+
+**b) Inspect hybrid retrieval** — what sources a query pulls (dense + sparse + rerank):
+```bash
+curl -s localhost:8000/retrieve -H 'content-type: application/json' \
+  -d '{"query":"child persisted building a block tower and solved a problem"}'
+```
+
+**c) Generate a grounded, cited observation** — the headline feature:
+```bash
+curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
+  "child_code": "C-0420",
+  "room": "Possums",
+  "activity": "Indoor block play",
+  "age_group": "3-5 years",
+  "quick_notes": "Built a tall block tower with a peer. It fell over. Said it needs to be fatter at the bottom, rebuilt it with a wider base, then invited a friend to add a roof."
+}'
+```
+You'll get back typed `segments` (observation / framework_claim / next_step), each `framework_claim`
+carrying `citations` that resolve to entries in the `sources` side-panel, a `validation` block, and
+the pinned `model_id` / `prompt_version` / `source_versions_used`.
+
+**d) Watch the guardrails fire** — feed notes that invite a milestone the notes don't support and
+confirm the draft comes back with `milestone_unsupported` flags rather than inventing development:
+```bash
+curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
+  "child_code": "C-0731",
+  "quick_notes": "Sat quietly at the table and pushed some beads around for a minute."
+}'
+```
+
+## Phase status
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Plan / architecture / schema | ✅ ([docs/architecture.md](docs/architecture.md)) |
+| 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ **you are here** |
+| 2 | Review UI + export + audit trail | ⬜ next |
+| 3 | Evaluation + guardrail harness in CI | 🟡 seeded ([evals/](evals/)) |
+| 4 | Multi-tenancy, auth, roles, pseudonymisation/consent enforcement | ⬜ |
+| 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |
+| 6 | Stripe billing + deployment + production hardening | ⬜ |
+
+## Decisions still pending your sign-off (reserved per brief rule #4)
+These touch privacy/residency and only bite at **deployment** (Phase 4/6), so they don't block
+Phase 1. Phase 1 runs on the conservative defaults (local embeddings = zero egress; pseudonymised
+notes to the single LLM call):
+1. **Data platform** — Supabase (recommended) vs Neon + Clerk + separate storage.
+2. **Embeddings/reranker residency** — local (in use) vs hosted API w/ AU DPA.
+3. **Compute host** — Fly.io Sydney (recommended) vs Render vs Railway.
+4. **Anthropic egress handling** — pseudonymised + no-train + pursue Zero Data Retention.
