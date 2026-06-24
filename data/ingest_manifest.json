@@ -1,0 +1,12 @@
+{
+  "_comment": "Ingestion manifest. The worker ingests every framework + exemplar listed here. ALL current entries are SYNTHETIC stand-ins; replace with the real published documents before any non-development use. Add new versions by appending a new entry (old version is marked superseded).",
+  "frameworks": [
+    "frameworks/eylf.json",
+    "frameworks/nqs.json",
+    "frameworks/national_regulations.json"
+  ],
+  "exemplars": [
+    "exemplars/observation_block_play.json",
+    "exemplars/observation_outdoor_balance.json"
+  ]
+}

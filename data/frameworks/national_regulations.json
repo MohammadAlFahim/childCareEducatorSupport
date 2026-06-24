@@ -1,0 +1,29 @@
+{
+  "synthetic": true,
+  "doc_type": "national_regulations",
+  "name": "Education and Care Services National Regulations (SYNTHETIC stand-in)",
+  "version_label": "SYN-NatRegs-2024",
+  "effective_date": "2024-01-01",
+  "citation_short": "National Regulations (SYNTHETIC)",
+  "notice": "SYNTHETIC stand-in for development only. Replace with the current published National Regulations before any real use. This app does not provide legal or regulatory advice.",
+  "sections": [
+    {
+      "heading_path": ["Part 4.3", "Regulation 74", "Documenting of child assessments or evaluations for delivery of educational program"],
+      "citation_ref": "National Regulations (SYNTHETIC) — Reg 74: Documenting of child assessments or evaluations",
+      "page_ref": "reg 74",
+      "text": "The approved provider must ensure that documentation about each child is kept that includes assessments or evaluations of the child's developmental needs, interests, experiences and participation in the educational program, and that documents the child's progress against the outcomes of the educational program. For a child preschool age or under, this assessment is used to inform planning for the child's learning and development."
+    },
+    {
+      "heading_path": ["Part 4.4", "Regulation 87", "Incident, injury, trauma and illness record"],
+      "citation_ref": "National Regulations (SYNTHETIC) — Reg 87: Incident, injury, trauma and illness record",
+      "page_ref": "reg 87",
+      "text": "An incident, injury, trauma and illness record must be kept and must include details of any incident, injury, trauma or illness relating to a child, the circumstances, the time and date, the action taken including any medication or first aid administered, who was notified, and the time and date a parent was notified or attempts to notify a parent were made. The record must be completed as soon as practicable and within 24 hours of the incident."
+    },
+    {
+      "heading_path": ["Part 4.7", "Regulation 168", "Policies and procedures"],
+      "citation_ref": "National Regulations (SYNTHETIC) — Reg 168: Policies and procedures",
+      "page_ref": "reg 168",
+      "text": "The approved provider must ensure policies and procedures are in place in relation to matters including health and safety, incident management, dealing with infectious diseases, emergencies and evacuation, delivery and collection of children, and the provision of a child-safe environment. Records must be stored securely and confidentially."
+    }
+  ]
+}

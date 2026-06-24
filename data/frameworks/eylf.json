@@ -1,0 +1,41 @@
+{
+  "synthetic": true,
+  "doc_type": "eylf",
+  "name": "Early Years Learning Framework (SYNTHETIC stand-in)",
+  "version_label": "SYN-EYLF-v2.0",
+  "effective_date": "2023-01-01",
+  "citation_short": "EYLF v2.0 (SYNTHETIC)",
+  "notice": "SYNTHETIC stand-in for development only. Replace with the current published EYLF before any real use.",
+  "sections": [
+    {
+      "heading_path": ["Outcome 1", "Children have a strong sense of identity"],
+      "citation_ref": "EYLF v2.0 (SYNTHETIC) — Outcome 1: Children have a strong sense of identity",
+      "page_ref": "p.20",
+      "text": "Children feel safe, secure and supported. They develop their emerging autonomy, inter-dependence, resilience and sense of agency. Children develop knowledgeable, confident self-identities and a positive sense of self-worth. Children learn to interact in relation to others with care, empathy and respect. Educators promote this learning when they build secure attachments, acknowledge and respond sensitively to children's cues, and support children to make choices and attempt new tasks."
+    },
+    {
+      "heading_path": ["Outcome 2", "Children are connected with and contribute to their world"],
+      "citation_ref": "EYLF v2.0 (SYNTHETIC) — Outcome 2: Children are connected with and contribute to their world",
+      "page_ref": "p.29",
+      "text": "Children develop a sense of belonging to groups and communities and an understanding of the reciprocal rights and responsibilities necessary for active community participation. Children respond to diversity with respect, become aware of fairness, and become socially responsible and show respect for the environment. Educators promote this learning when they plan opportunities for children to participate in meaningful ways in group discussions and shared decision-making about rules and play."
+    },
+    {
+      "heading_path": ["Outcome 3", "Children have a strong sense of wellbeing"],
+      "citation_ref": "EYLF v2.0 (SYNTHETIC) — Outcome 3: Children have a strong sense of wellbeing",
+      "page_ref": "p.36",
+      "text": "Children become strong in their social, emotional and mental wellbeing. Children become strong in their physical learning and wellbeing, and take increasing responsibility for their own health and physical wellbeing. This is evident when children show enthusiasm for participating in physical play, combine gross and fine motor movement and balance, and demonstrate spatial awareness. Educators promote this learning by providing experiences that challenge and develop coordination, strength and increasingly complex movement."
+    },
+    {
+      "heading_path": ["Outcome 4", "Children are confident and involved learners"],
+      "citation_ref": "EYLF v2.0 (SYNTHETIC) — Outcome 4: Children are confident and involved learners",
+      "page_ref": "p.43",
+      "text": "Children develop dispositions for learning such as curiosity, cooperation, confidence, creativity, commitment, enthusiasm, persistence, imagination and reflexivity. Children develop a range of skills and processes such as problem solving, inquiry, experimentation, hypothesising, researching and investigating. Children transfer and adapt what they have learned from one context to another. This is evident when children persist with and complete tasks, use reflective thinking, and use their senses to explore natural and built environments. Educators promote this learning by providing open-ended materials and challenges that invite investigation."
+    },
+    {
+      "heading_path": ["Outcome 5", "Children are effective communicators"],
+      "citation_ref": "EYLF v2.0 (SYNTHETIC) — Outcome 5: Children are effective communicators",
+      "page_ref": "p.50",
+      "text": "Children interact verbally and non-verbally with others for a range of purposes. Children engage with a range of texts and gain meaning from these texts. Children express ideas and make meaning using a range of media, and begin to understand how symbols and pattern systems work. This is evident when children convey and construct messages with purpose, use language to communicate and to negotiate roles in play, and engage in enjoyable interactions using verbal and non-verbal language. Educators promote this learning by engaging in sustained shared conversations and modelling language."
+    }
+  ]
+}
