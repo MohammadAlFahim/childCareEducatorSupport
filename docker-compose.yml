@@ -1,0 +1,25 @@
+# Local dev: Postgres 16 with the pgvector extension.
+# Usage:  docker compose up -d   (requires Docker Desktop running)
+# Then:   the DATABASE_URL in .env.example already points here.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: childcare_pg
+    environment:
+      POSTGRES_USER: childcare
+      POSTGRES_PASSWORD: childcare
+      POSTGRES_DB: childcare
+    ports:
+      - "5432:5432"
+    volumes:
+      - childcare_pgdata:/var/lib/postgresql/data
+      # Schema is applied on first boot of an empty volume.
+      - ./infra/sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U childcare -d childcare"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  childcare_pgdata:
