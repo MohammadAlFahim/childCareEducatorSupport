@@ -24,7 +24,7 @@ from appcore.settings import get_settings
 from . import repository as repo
 from . import service
 from .logging_config import configure_logging, request_log_middleware
-from .schemas import CreateDraftRequest, RetrieveRequest
+from .schemas import CreateDraftRequest, ExportRequest, RetrieveRequest, ReviewRequest
 
 
 @asynccontextmanager
@@ -113,3 +113,42 @@ def get_draft(draft_id: str) -> dict:
     if not draft:
         raise HTTPException(status_code=404, detail="draft not found")
     return draft
+
+
+@app.patch("/drafts/{draft_id}/review")
+def review_draft(draft_id: str, req: ReviewRequest) -> dict:
+    """Educator review action (edit | accept | reject) -> new draft version + audit trail."""
+    s = app.state.settings
+    try:
+        with connect(s) as conn:
+            return service.review_draft(
+                conn, draft_id=draft_id, action=req.action,
+                segment_index=req.segment_index, new_text=req.new_text, actor=req.actor,
+            )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="draft not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/drafts/{draft_id}/versions")
+def draft_versions(draft_id: str) -> dict:
+    s = app.state.settings
+    with connect(s) as conn:
+        versions = repo.list_versions(conn, draft_id)
+    if not versions:
+        raise HTTPException(status_code=404, detail="draft not found")
+    return {"versions": versions}
+
+
+@app.post("/drafts/{draft_id}/export")
+def export_draft(draft_id: str, req: ExportRequest) -> dict:
+    """'Ready to export' gate -> render PDF/DOCX -> portfolio + audit. 409 if not yet exportable."""
+    s = app.state.settings
+    try:
+        with connect(s) as conn:
+            return service.export_draft(conn, draft_id=draft_id, fmt=req.format, actor=req.actor)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="draft not found")
+    except service.ExportGateError as exc:
+        raise HTTPException(status_code=409, detail={"error": "not ready to export", "reasons": exc.reasons})

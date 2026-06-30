@@ -6,16 +6,32 @@ This is the Phase-1 expression of the grounding contract end to end. The single 
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
 
 from appcore.db import to_vector_literal
+from grounding.lifecycle import accept_flag, apply_edit, can_export, reject_flag
 from grounding.prompt import PROMPT_VERSION, CaseInput
 from grounding.retrieval import finalize, fuse
 from grounding.schema import parse_draft
 from grounding.types import Draft, RetrievedChunk
 from grounding.validator import enforce_unsupported, validate_draft
 
+from . import export as export_engine
 from . import repository as repo
+
+# Local export store for Phase 1/2 (object storage / Supabase Storage arrives in Phase 4).
+EXPORTS_DIR = Path(__file__).resolve().parents[2] / "_exports"
+
+
+class ExportGateError(Exception):
+    """Raised when a draft is not yet exportable (unresolved errors/flags)."""
+
+    def __init__(self, reasons: list[str]):
+        self.reasons = reasons
+        super().__init__("; ".join(reasons))
 
 
 def _source_panel(top: Sequence[RetrievedChunk]) -> list[dict]:
@@ -127,7 +143,7 @@ def generate_grounded_draft(
         "top_k": settings.rerank_top_k,
     }
 
-    content_json = {"title": draft.title, "summary": draft.summary, "segments": segments}
+    content_json = {"title": draft.title, "summary": draft.summary, "segments": segments, "sources": panel}
     status = "in_review" if result.ok else "draft"
 
     # 5. Persist case + draft + citations (immutable provenance).
@@ -153,6 +169,15 @@ def generate_grounded_draft(
         if c.get("chunk_id")
     ]
     repo.insert_draft_citations(conn, draft_id, citation_rows)
+    repo.insert_audit(
+        conn, service_id=service_id, actor=created_by, action="draft.created",
+        entity_type="draft", entity_id=draft_id,
+        metadata={  # PII-free: counts/flags/provenance only
+            "segments": len(segments),
+            "flags": [i["code"] for i in result.as_dict()["issues"]],
+            "model_id": draft.model_id, "prompt_version": draft.prompt_version,
+        },
+    )
     conn.commit()
 
     return {
@@ -168,3 +193,108 @@ def generate_grounded_draft(
         "prompt_version": draft.prompt_version,
         "source_versions_used": source_versions_used,
     }
+
+
+def _revalidate(content: dict, notes: str) -> dict:
+    """Re-run the grounding contract on edited content."""
+    draft = parse_draft(content)
+    provided = [s["label"] for s in content.get("sources", [])] or [
+        c["source_id"] for seg in content["segments"] for c in seg.get("citations", [])
+    ]
+    return validate_draft(draft, provided, notes).as_dict()
+
+
+def review_draft(conn, *, draft_id: str, action: str, segment_index: int | None,
+                 new_text: str | None, actor: str | None) -> dict:
+    """Apply an educator review action (edit | accept | reject) -> new draft version + audit."""
+    load = repo.get_draft_full(conn, draft_id)
+    if not load:
+        raise LookupError("draft not found")
+    content = load["content_json"]
+    segments = content["segments"]
+
+    if action == "edit":
+        if segment_index is None or new_text is None:
+            raise ValueError("edit requires segment_index and new_text")
+        new_segments = apply_edit(segments, segment_index, new_text)
+    elif action == "accept":
+        new_segments = accept_flag(segments, segment_index)
+    elif action == "reject":
+        new_segments = reject_flag(segments, segment_index)
+    else:
+        raise ValueError(f"unknown action {action!r}")
+
+    new_content = {**content, "segments": new_segments}
+    validation = _revalidate(new_content, load["quick_notes"])
+    ready, _ = can_export(validation, new_segments)
+    status = "ready" if ready else "in_review"
+    new_version = load["version_no"] + 1
+
+    new_id = repo.insert_draft(
+        conn, case_id=load["case_id"], service_id=load["service_id"], status=status,
+        content_json=new_content, validation_json=validation, model_id=load["model_id"],
+        prompt_version=load["prompt_version"], retrieval_config=load["retrieval_config"],
+        source_versions_used=load["source_versions_used"], created_by=actor, version_no=new_version,
+    )
+    repo.insert_draft_event(conn, draft_id=new_id, service_id=load["service_id"], actor=actor,
+                            action=action, segment_index=segment_index, detail={"from_version": load["version_no"]})
+    repo.insert_audit(conn, service_id=load["service_id"], actor=actor, action="draft.reviewed",
+                      entity_type="draft", entity_id=new_id,
+                      metadata={"action": action, "segment_index": segment_index, "version_no": new_version, "ready": ready})
+    conn.commit()
+
+    return {
+        "draft_id": new_id, "version_no": new_version, "status": status,
+        "segments": new_segments, "validation": validation,
+        "ready_to_export": ready,
+    }
+
+
+def export_draft(conn, *, draft_id: str, fmt: str, actor: str | None) -> dict:
+    """Gate -> render PDF/DOCX -> persist export + portfolio item + audit. fmt: pdf | docx | both."""
+    load = repo.get_draft_full(conn, draft_id)
+    if not load:
+        raise LookupError("draft not found")
+    content = load["content_json"]
+    segments = content["segments"]
+
+    ready, reasons = can_export(load["validation_json"], segments)
+    if not ready:
+        raise ExportGateError(reasons)
+
+    meta = {
+        "child_code": load["child_code"], "room": load["room"], "activity": load["activity"],
+        "age_group": load["age_group"], "educator": actor, "model_id": load["model_id"],
+        "prompt_version": load["prompt_version"], "source_versions_used": load["source_versions_used"],
+        "reviewed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "is_synthetic": True,
+    }
+    doc = {"title": content.get("title"), "summary": content.get("summary"),
+           "segments": segments, "sources": content.get("sources", []), "meta": meta}
+
+    EXPORTS_DIR.mkdir(exist_ok=True)
+    formats = ["pdf", "docx"] if fmt == "both" else [fmt]
+    renderers = {"pdf": export_engine.render_pdf, "docx": export_engine.render_docx}
+    produced = []
+    first_export_id = None
+    for f in formats:
+        data = renderers[f](doc)
+        checksum = hashlib.sha256(data).hexdigest()
+        file_ref = str(EXPORTS_DIR / f"{draft_id}.{f}")
+        Path(file_ref).write_bytes(data)
+        export_id = repo.insert_export(conn, draft_id=draft_id, service_id=load["service_id"], fmt=f,
+                                       file_ref=file_ref, checksum=checksum, attribution=meta, exported_by=actor)
+        first_export_id = first_export_id or export_id
+        produced.append({"export_id": export_id, "format": f, "file_ref": file_ref, "checksum": checksum})
+
+    portfolio_id = repo.insert_portfolio_item(conn, service_id=load["service_id"], child_code=load["child_code"],
+                                              draft_id=draft_id, export_id=first_export_id,
+                                              title=content.get("title") or "Learning observation")
+    repo.update_draft_status(conn, draft_id, "exported")
+    repo.insert_draft_event(conn, draft_id=draft_id, service_id=load["service_id"], actor=actor,
+                            action="export", segment_index=None, detail={"formats": formats})
+    repo.insert_audit(conn, service_id=load["service_id"], actor=actor, action="draft.exported",
+                      entity_type="draft", entity_id=draft_id,
+                      metadata={"formats": formats, "checksums": [p["checksum"] for p in produced]})
+    conn.commit()
+
+    return {"draft_id": draft_id, "status": "exported", "exports": produced, "portfolio_item_id": portfolio_id}

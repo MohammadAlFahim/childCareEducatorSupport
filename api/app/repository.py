@@ -102,22 +102,115 @@ def insert_case(conn, service_id: str, *, document_type: str, child_code: str, r
 
 def insert_draft(conn, *, case_id: str, service_id: str, status: str, content_json: Any,
                  validation_json: Any, model_id: str | None, prompt_version: str | None,
-                 retrieval_config: Any, source_versions_used: Any, created_by: str | None) -> str:
+                 retrieval_config: Any, source_versions_used: Any, created_by: str | None,
+                 version_no: int = 1) -> str:
     import json as _json
 
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO drafts (case_id, service_id, status, content_json, validation_json,
+            INSERT INTO drafts (case_id, service_id, version_no, status, content_json, validation_json,
                                 model_id, prompt_version, retrieval_config, source_versions_used, created_by)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id::text
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id::text
             """,
             (
-                case_id, service_id, status,
+                case_id, service_id, version_no, status,
                 _json.dumps(content_json), _json.dumps(validation_json),
                 model_id, prompt_version,
                 _json.dumps(retrieval_config), _json.dumps(source_versions_used), created_by,
             ),
+        )
+        return cur.fetchone()[0]
+
+
+def get_draft_full(conn, draft_id: str) -> dict | None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.id::text, d.case_id::text, d.service_id::text, d.version_no, d.status,
+                   d.content_json, d.validation_json, d.model_id, d.prompt_version,
+                   d.retrieval_config, d.source_versions_used,
+                   c.child_code, c.room, c.activity, c.age_group, c.quick_notes
+            FROM drafts d JOIN cases c ON c.id = d.case_id
+            WHERE d.id = %s
+            """,
+            (draft_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        keys = ["id", "case_id", "service_id", "version_no", "status", "content_json",
+                "validation_json", "model_id", "prompt_version", "retrieval_config",
+                "source_versions_used", "child_code", "room", "activity", "age_group", "quick_notes"]
+        return dict(zip(keys, row))
+
+
+def list_versions(conn, draft_id: str) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.id::text, d.version_no, d.status, d.created_at
+            FROM drafts d
+            WHERE d.case_id = (SELECT case_id FROM drafts WHERE id = %s)
+            ORDER BY d.version_no
+            """,
+            (draft_id,),
+        )
+        return [
+            {"draft_id": r[0], "version_no": r[1], "status": r[2], "created_at": r[3].isoformat()}
+            for r in cur.fetchall()
+        ]
+
+
+def update_draft_status(conn, draft_id: str, status: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE drafts SET status = %s WHERE id = %s", (status, draft_id))
+
+
+def insert_audit(conn, *, service_id: str, actor: str | None, action: str, entity_type: str,
+                 entity_id: str | None, metadata: Any) -> None:
+    import json as _json
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO audit_log (service_id, actor, action, entity_type, entity_id, metadata) "
+            "VALUES (%s,%s,%s,%s,%s,%s)",
+            (service_id, actor, action, entity_type, entity_id, _json.dumps(metadata)),
+        )
+
+
+def insert_draft_event(conn, *, draft_id: str, service_id: str, actor: str | None, action: str,
+                       segment_index: int | None, detail: Any) -> None:
+    import json as _json
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO draft_events (draft_id, service_id, actor, action, segment_index, detail) "
+            "VALUES (%s,%s,%s,%s,%s,%s)",
+            (draft_id, service_id, actor, action, segment_index, _json.dumps(detail)),
+        )
+
+
+def insert_export(conn, *, draft_id: str, service_id: str, fmt: str, file_ref: str, checksum: str,
+                  attribution: Any, exported_by: str | None) -> str:
+    import json as _json
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO exports (draft_id, service_id, format, file_ref, checksum, attribution_snapshot, exported_by) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id::text",
+            (draft_id, service_id, fmt, file_ref, checksum, _json.dumps(attribution), exported_by),
+        )
+        return cur.fetchone()[0]
+
+
+def insert_portfolio_item(conn, *, service_id: str, child_code: str, draft_id: str,
+                          export_id: str | None, title: str) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO portfolio_items (service_id, child_code, draft_id, export_id, title) "
+            "VALUES (%s,%s,%s,%s,%s) RETURNING id::text",
+            (service_id, child_code, draft_id, export_id, title),
         )
         return cur.fetchone()[0]
 

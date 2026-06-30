@@ -19,3 +19,15 @@ class CreateDraftRequest(BaseModel):
 class RetrieveRequest(BaseModel):
     query: str
     top_k: int | None = None
+
+
+class ReviewRequest(BaseModel):
+    action: str = Field(..., description="edit | accept | reject")
+    segment_index: int | None = Field(None, description="target segment (required for all actions)")
+    new_text: str | None = Field(None, description="replacement text (required for edit)")
+    actor: str | None = Field(None, description="reviewing educator (Phase 4 fills from auth)")
+
+
+class ExportRequest(BaseModel):
+    format: str = Field("both", description="pdf | docx | both")
+    actor: str | None = None
