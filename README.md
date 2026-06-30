@@ -150,15 +150,15 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 | 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ |
 | 2 | Review + export + audit trail | ✅ export PDF/DOCX, review/version/export-gate API + audit, **Next.js review UI** (intake, inline citations, source panel, accept/reject flags, export gate) |
 | 3 | Evaluation + guardrail harness in CI | ✅ golden set (7) + end-to-end generation eval + DB citation-integrity check; runs in CI ([evals/](evals/)) |
-| 4 | Multi-tenancy, auth, roles, pseudonymisation/consent enforcement | ⬜ |
+| 4 | Auth + multi-tenancy + roles + pseudonymisation/consent | ✅ JWT auth + services/invites/roles, RLS + app-layer isolation, encrypted identity, **consent-gated + pseudonymised** generation (live multi-tenant run needs Postgres) |
 | 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |
 | 6 | Stripe billing + deployment + production hardening | ⬜ |
 
 ## Decisions still pending your sign-off (reserved per brief rule #4)
-These touch privacy/residency and only bite at **deployment** (Phase 4/6), so they don't block
-Phase 1. Phase 1 runs on the conservative defaults (local embeddings = zero egress; pseudonymised
-notes to the single LLM call):
-1. **Data platform** — Supabase (recommended) vs Neon + Clerk + separate storage.
+Phase 4 is built on the **Supabase-shaped assumption** (JWT auth + Postgres RLS) against local
+Postgres — portable and not yet committed to a vendor. The final platform commitment + provider
+keys are only needed to connect hosted auth / deploy:
+1. **Data platform** — Supabase (recommended; auth/RLS built to fit) vs Neon + Clerk + separate storage.
 2. **Embeddings/reranker residency** — local (in use) vs hosted API w/ AU DPA.
 3. **Compute host** — Fly.io Sydney (recommended) vs Render vs Railway.
 4. **Anthropic egress handling** — pseudonymised + no-train + pursue Zero Data Retention.

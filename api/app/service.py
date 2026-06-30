@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from appcore.db import to_vector_literal
+from appcore.db import set_tenant, to_vector_literal
 from grounding.lifecycle import accept_flag, apply_edit, can_export, reject_flag
 from grounding.prompt import PROMPT_VERSION, CaseInput
 from grounding.retrieval import finalize, fuse
@@ -20,6 +20,7 @@ from grounding.types import Draft, RetrievedChunk
 from grounding.validator import enforce_unsupported, validate_draft
 
 from . import export as export_engine
+from . import privacy
 from . import repository as repo
 
 # Local export store for Phase 1/2 (object storage / Supabase Storage arrives in Phase 4).
@@ -102,20 +103,39 @@ def generate_grounded_draft(
     *,
     service_id: str,
     document_type: str,
-    child_code: str,
+    child_id: str,
     quick_notes: str,
     room: str | None,
     activity: str | None,
     age_group: str | None,
     created_by: str | None,
 ) -> dict:
-    # 1. Retrieve over CURRENT framework versions (query stays in-system).
-    query = " ".join(p for p in [activity, quick_notes] if p)
+    # 0. Tenant scope (RLS backstop) + children's-data gates.
+    set_tenant(conn, service_id)
+    child = repo.get_child(conn, service_id=service_id, child_id=child_id)
+    if not child:
+        raise LookupError("child not found in this service")
+    privacy.assert_consented(child["consent_status"], action="generate an observation")  # parental consent
+    child_code = child["child_code"]
+
+    # Pseudonymise before the egress: if an identifying name is on file (encrypted), scrub it from
+    # the notes so only the child code can leave the system in the generation call.
+    full_name = None
+    try:
+        ct = repo.get_child_identity_ct(conn, child_id)
+        if ct:
+            full_name = privacy.decrypt_identity(ct)
+    except Exception:
+        full_name = None  # encryption not configured / no identity — notes used as-is
+    egress_notes = privacy.build_pseudonymous_notes(quick_notes, full_name, child_code)
+
+    # 1. Retrieve over CURRENT framework versions (query stays in-system, pseudonymised).
+    query = " ".join(p for p in [activity, egress_notes] if p)
     top = retrieve(conn, embedder, reranker, query=query, candidates=settings.retrieve_candidates, top_k=settings.rerank_top_k)
     exemplars = repo.fetch_exemplars(conn, service_id)
 
-    # 2. The single sanctioned egress (or the offline stub).
-    case = CaseInput(child_code=child_code, room=room, activity=activity, quick_notes=quick_notes, age_group=age_group)
+    # 2. The single sanctioned egress (or the offline stub) — pseudonymised payload.
+    case = CaseInput(child_code=child_code, room=room, activity=activity, quick_notes=egress_notes, age_group=age_group)
     payload = generator.generate_observation(case, top, exemplars)
 
     # 3. Parse to typed Draft (schema check), validate the grounding contract, enforce flags.
@@ -148,7 +168,7 @@ def generate_grounded_draft(
 
     # 5. Persist case + draft + citations (immutable provenance).
     case_id = repo.insert_case(
-        conn, service_id, document_type=document_type, child_code=child_code, room=room,
+        conn, service_id, document_type=document_type, child_id=child_id, child_code=child_code, room=room,
         activity=activity, quick_notes=quick_notes, age_group=age_group, created_by=created_by,
     )
     draft_id = repo.insert_draft(
@@ -204,10 +224,11 @@ def _revalidate(content: dict, notes: str) -> dict:
     return validate_draft(draft, provided, notes).as_dict()
 
 
-def review_draft(conn, *, draft_id: str, action: str, segment_index: int | None,
+def review_draft(conn, *, service_id: str, draft_id: str, action: str, segment_index: int | None,
                  new_text: str | None, actor: str | None) -> dict:
     """Apply an educator review action (edit | accept | reject) -> new draft version + audit."""
-    load = repo.get_draft_full(conn, draft_id)
+    set_tenant(conn, service_id)
+    load = repo.get_draft_full(conn, draft_id, service_id)
     if not load:
         raise LookupError("draft not found")
     content = load["content_json"]
@@ -250,9 +271,10 @@ def review_draft(conn, *, draft_id: str, action: str, segment_index: int | None,
     }
 
 
-def export_draft(conn, *, draft_id: str, fmt: str, actor: str | None) -> dict:
+def export_draft(conn, *, service_id: str, draft_id: str, fmt: str, actor: str | None) -> dict:
     """Gate -> render PDF/DOCX -> persist export + portfolio item + audit. fmt: pdf | docx | both."""
-    load = repo.get_draft_full(conn, draft_id)
+    set_tenant(conn, service_id)
+    load = repo.get_draft_full(conn, draft_id, service_id)
     if not load:
         raise LookupError("draft not found")
     content = load["content_json"]

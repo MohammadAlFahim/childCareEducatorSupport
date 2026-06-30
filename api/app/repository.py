@@ -87,15 +87,16 @@ def fetch_exemplars(conn, service_id: str, limit: int = 2) -> list[str]:
         return [r[0] for r in cur.fetchall()]
 
 
-def insert_case(conn, service_id: str, *, document_type: str, child_code: str, room: str | None,
-                activity: str | None, quick_notes: str, age_group: str | None, created_by: str | None) -> str:
+def insert_case(conn, service_id: str, *, document_type: str, child_id: str | None, child_code: str,
+                room: str | None, activity: str | None, quick_notes: str, age_group: str | None,
+                created_by: str | None) -> str:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO cases (service_id, document_type, child_code, room, activity, quick_notes, age_group, created_by)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id::text
+            INSERT INTO cases (service_id, document_type, child_id, child_code, room, activity, quick_notes, age_group, created_by)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id::text
             """,
-            (service_id, document_type, child_code, room, activity, quick_notes, age_group, created_by),
+            (service_id, document_type, child_id, child_code, room, activity, quick_notes, age_group, created_by),
         )
         return cur.fetchone()[0]
 
@@ -123,38 +124,39 @@ def insert_draft(conn, *, case_id: str, service_id: str, status: str, content_js
         return cur.fetchone()[0]
 
 
-def get_draft_full(conn, draft_id: str) -> dict | None:
+def get_draft_full(conn, draft_id: str, service_id: str) -> dict | None:
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT d.id::text, d.case_id::text, d.service_id::text, d.version_no, d.status,
                    d.content_json, d.validation_json, d.model_id, d.prompt_version,
                    d.retrieval_config, d.source_versions_used,
-                   c.child_code, c.room, c.activity, c.age_group, c.quick_notes
+                   c.child_code, c.room, c.activity, c.age_group, c.quick_notes, c.child_id::text
             FROM drafts d JOIN cases c ON c.id = d.case_id
-            WHERE d.id = %s
+            WHERE d.id = %s AND d.service_id = %s
             """,
-            (draft_id,),
+            (draft_id, service_id),
         )
         row = cur.fetchone()
         if not row:
             return None
         keys = ["id", "case_id", "service_id", "version_no", "status", "content_json",
                 "validation_json", "model_id", "prompt_version", "retrieval_config",
-                "source_versions_used", "child_code", "room", "activity", "age_group", "quick_notes"]
+                "source_versions_used", "child_code", "room", "activity", "age_group", "quick_notes", "child_id"]
         return dict(zip(keys, row))
 
 
-def list_versions(conn, draft_id: str) -> list[dict]:
+def list_versions(conn, draft_id: str, service_id: str) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT d.id::text, d.version_no, d.status, d.created_at
             FROM drafts d
-            WHERE d.case_id = (SELECT case_id FROM drafts WHERE id = %s)
+            WHERE d.case_id = (SELECT case_id FROM drafts WHERE id = %s AND service_id = %s)
+              AND d.service_id = %s
             ORDER BY d.version_no
             """,
-            (draft_id,),
+            (draft_id, service_id, service_id),
         )
         return [
             {"draft_id": r[0], "version_no": r[1], "status": r[2], "created_at": r[3].isoformat()}
@@ -229,16 +231,170 @@ def insert_draft_citations(conn, draft_id: str, rows: list[dict]) -> None:
             )
 
 
-def get_draft(conn, draft_id: str) -> dict | None:
+# ── Phase 4: tenancy / people / children / consent ───────────────────────────
+# services / memberships / invitations are NOT under service RLS (bootstrap + cross-service access
+# patterns); they are guarded app-layer by explicit user/role checks. Children's-data tables ARE
+# RLS-scoped — callers must db.set_tenant(conn, service_id) before touching them.
+
+
+def upsert_user(conn, *, user_id: str, email: str, display_name: str | None) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO users (id, email, display_name) VALUES (%s,%s,%s)
+            ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, display_name = COALESCE(EXCLUDED.display_name, users.display_name)
+            """,
+            (user_id, email, display_name),
+        )
+
+
+def bootstrap_service(conn, *, name: str, slug: str, owner_user_id: str, owner_email: str) -> str:
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO services (name, slug) VALUES (%s,%s) RETURNING id::text", (name, slug))
+        service_id = cur.fetchone()[0]
+    upsert_user(conn, user_id=owner_user_id, email=owner_email, display_name=None)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO memberships (user_id, service_id, role, status) VALUES (%s,%s,'owner_director','active')",
+            (owner_user_id, service_id),
+        )
+    return service_id
+
+
+def list_memberships(conn, user_id: str) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT m.service_id::text, s.name, m.role
+            FROM memberships m JOIN services s ON s.id = m.service_id
+            WHERE m.user_id = %s AND m.status = 'active' ORDER BY s.name
+            """,
+            (user_id,),
+        )
+        return [{"service_id": r[0], "service_name": r[1], "role": r[2]} for r in cur.fetchall()]
+
+
+def create_invitation(conn, *, service_id: str, email: str, role: str, token: str,
+                      invited_by: str, expires_at) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO invitations (service_id, email, role, token, invited_by, expires_at) "
+            "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id::text",
+            (service_id, email, role, token, invited_by, expires_at),
+        )
+        return cur.fetchone()[0]
+
+
+def accept_invitation(conn, *, token: str, user_id: str, email: str) -> dict | None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id::text, service_id::text, email, role, status, expires_at FROM invitations WHERE token = %s",
+            (token,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        inv_id, service_id, inv_email, role, status, expires_at = row
+        from datetime import datetime, timezone
+
+        if status != "pending":
+            raise ValueError("invitation already used or revoked")
+        if expires_at < datetime.now(timezone.utc):
+            raise ValueError("invitation expired")
+        if inv_email.lower() != email.lower():
+            raise ValueError("invitation email does not match authenticated user")
+        upsert_user(conn, user_id=user_id, email=email, display_name=None)
+        cur.execute(
+            "INSERT INTO memberships (user_id, service_id, role, status) VALUES (%s,%s,%s,'active') "
+            "ON CONFLICT (user_id, service_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'",
+            (user_id, service_id, role),
+        )
+        cur.execute("UPDATE invitations SET status = 'accepted' WHERE id = %s", (inv_id,))
+        return {"service_id": service_id, "role": role}
+
+
+def create_room(conn, *, service_id: str, name: str, age_group: str | None) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO rooms (service_id, name, age_group) VALUES (%s,%s,%s) RETURNING id::text",
+            (service_id, name, age_group),
+        )
+        return cur.fetchone()[0]
+
+
+def create_child(conn, *, service_id: str, child_code: str, room_id: str | None) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO children (service_id, child_code, room_id) VALUES (%s,%s,%s) RETURNING id::text",
+            (service_id, child_code, room_id),
+        )
+        return cur.fetchone()[0]
+
+
+def set_child_identity(conn, *, child_id: str, service_id: str, name_ct: bytes | None, dob_ct: bytes | None) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO child_identities (child_id, service_id, full_name_encrypted, dob_encrypted)
+            VALUES (%s,%s,%s,%s)
+            ON CONFLICT (child_id) DO UPDATE SET full_name_encrypted = EXCLUDED.full_name_encrypted,
+                                                 dob_encrypted = EXCLUDED.dob_encrypted
+            """,
+            (child_id, service_id, name_ct, dob_ct),
+        )
+
+
+def get_child_identity_ct(conn, child_id: str) -> bytes | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT full_name_encrypted FROM child_identities WHERE child_id = %s", (child_id,))
+        row = cur.fetchone()
+        return bytes(row[0]) if row and row[0] is not None else None
+
+
+def list_children(conn, service_id: str) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id::text, child_code, consent_status, room_id::text FROM children WHERE service_id = %s ORDER BY child_code",
+            (service_id,),
+        )
+        return [{"id": r[0], "child_code": r[1], "consent_status": r[2], "room_id": r[3]} for r in cur.fetchall()]
+
+
+def get_child(conn, *, service_id: str, child_id: str) -> dict | None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id::text, child_code, consent_status FROM children WHERE id = %s AND service_id = %s",
+            (child_id, service_id),
+        )
+        row = cur.fetchone()
+        return {"id": row[0], "child_code": row[1], "consent_status": row[2]} if row else None
+
+
+def set_consent(conn, *, service_id: str, child_id: str, ctype: str, status: str, recorded_by: str) -> None:
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO consents (child_id, service_id, type, status, granted_at, revoked_at, recorded_by) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (child_id, service_id, ctype, status,
+             now if status == "granted" else None, now if status == "revoked" else None, recorded_by),
+        )
+        cur.execute("UPDATE children SET consent_status = %s WHERE id = %s AND service_id = %s",
+                    (status, child_id, service_id))
+
+
+def get_draft(conn, draft_id: str, service_id: str) -> dict | None:
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT d.id::text, d.case_id::text, d.status, d.content_json, d.validation_json,
                    d.model_id, d.prompt_version, d.source_versions_used, c.child_code, c.activity
             FROM drafts d JOIN cases c ON c.id = d.case_id
-            WHERE d.id = %s
+            WHERE d.id = %s AND d.service_id = %s
             """,
-            (draft_id,),
+            (draft_id, service_id),
         )
         row = cur.fetchone()
         if not row:

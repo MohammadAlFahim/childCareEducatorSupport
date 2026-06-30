@@ -12,3 +12,7 @@ pydantic>=2.6
 # WeasyPrint remains an option on the Linux deploy host if richer HTML/CSS layout is wanted.
 fpdf2>=2.7
 python-docx>=1.1
+
+# Auth + children's-data protection (Phase 4)
+pyjwt>=2.8
+cryptography>=42.0

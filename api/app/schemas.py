@@ -6,14 +6,44 @@ from pydantic import BaseModel, Field
 
 
 class CreateDraftRequest(BaseModel):
-    child_code: str = Field(..., description="Pseudonym / initials. Never a full name.", examples=["C-0420"])
+    child_id: str = Field(..., description="The child (must exist in your service and have consent granted).")
     quick_notes: str = Field(..., description="The educator's quick notes — the only source of truth about the child.")
     room: str | None = Field(None, examples=["Possums"])
     activity: str | None = Field(None, examples=["Indoor block play"])
     age_group: str | None = Field(None, examples=["3-5 years"])
     document_type: str = "observation"
-    service_id: str | None = Field(None, description="Defaults to the Phase-1 demo service.")
-    created_by: str | None = Field(None, description="Educator identifier (Phase 4 fills from auth).")
+
+
+class CreateServiceRequest(BaseModel):
+    name: str = Field(..., examples=["Sunshine Early Learning"])
+    slug: str = Field(..., examples=["sunshine"])
+    owner_email: str = Field(..., description="Email of the owner/director creating the service.")
+
+
+class InviteRequest(BaseModel):
+    email: str
+    role: str = Field("educator", description="owner_director | educator")
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str
+    email: str = Field(..., description="Must match the invited email.")
+
+
+class CreateRoomRequest(BaseModel):
+    name: str
+    age_group: str | None = None
+
+
+class CreateChildRequest(BaseModel):
+    child_code: str = Field(..., description="Pseudonym / initials — never a full name.", examples=["C-0420"])
+    room_id: str | None = None
+    full_name: str | None = Field(None, description="Optional. Stored encrypted, separate from records; never sent to the LLM.")
+
+
+class ConsentRequest(BaseModel):
+    status: str = Field(..., description="granted | revoked | pending")
+    type: str = Field("documentation", description="documentation | media | ...")
 
 
 class RetrieveRequest(BaseModel):
