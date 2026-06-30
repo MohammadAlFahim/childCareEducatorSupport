@@ -96,6 +96,16 @@ cd api
 uvicorn app.main:app --reload     # http://localhost:8000  — interactive docs at /docs
 ```
 
+**6. Run the review UI (optional):**
+```bash
+cd web
+npm install      # first time only
+npm run dev      # http://localhost:3000
+```
+The UI calls the API at `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`). If the API
+is unreachable it falls back to a clearly-labelled **sample draft**, so you can try the full review
+flow (inline citations, source panel, accept/reject flags, export gate) with no backend at all.
+
 ## What to try first (the Phase 1 demo)
 
 **a) Confirm it's up and see the active providers / egress posture:**
@@ -137,7 +147,7 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 |---|---|---|
 | 0 | Plan / architecture / schema | ✅ ([docs/architecture.md](docs/architecture.md)) |
 | 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ |
-| 2 | Review + export + audit trail | 🟡 backend done (export PDF/DOCX, review/version/export-gate API, audit); review **UI** next |
+| 2 | Review + export + audit trail | ✅ export PDF/DOCX, review/version/export-gate API + audit, **Next.js review UI** (intake, inline citations, source panel, accept/reject flags, export gate) |
 | 3 | Evaluation + guardrail harness in CI | 🟡 seeded ([evals/](evals/)) |
 | 4 | Multi-tenancy, auth, roles, pseudonymisation/consent enforcement | ⬜ |
 | 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |
