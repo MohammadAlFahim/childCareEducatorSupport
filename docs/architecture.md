@@ -47,7 +47,7 @@ would breach "zero children's data leaves the system."
 | Tenant isolation | app-layer mandatory `service_id` scoping + RLS backstop | Defense-in-depth; a buggy query still can't leak. |
 | Compute host | Fly.io `syd` (PENDING) | Process children's data in AU, not only store it. |
 | Job queue | Postgres `FOR UPDATE SKIP LOCKED` | No Redis vendor holding data in Phase 1. |
-| Export | WeasyPrint (PDF) + python-docx (DOCX), server-side AU | Easy styled citations/attribution. |
+| Export | **fpdf2** (PDF) + python-docx (DOCX), server-side AU | Pure-Python, no native deps → runs on Windows dev + Linux host. (Phase 0 named WeasyPrint; switched to fpdf2 to avoid GTK/Pango native-dep friction. WeasyPrint stays an option on the Linux host if richer HTML/CSS layout is wanted.) |
 
 ## Decisions still PENDING founder sign-off (reserved per brief rule #4)
 These only bite at deployment (Phase 4/6) and do not block Phase 1:

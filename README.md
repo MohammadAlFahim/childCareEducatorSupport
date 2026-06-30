@@ -48,8 +48,13 @@ docs/           architecture, data model, grounding contract
 ## Quick check — grounding tests (zero setup, no Docker, no network)
 The grounding contract and its guardrails are pure-stdlib and tested offline:
 ```bash
-python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 22 tests
+python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 29 tests
 python evals/run_evals.py                                               # golden guardrail cases
+```
+
+See the **whole pipeline + export** with no infra (needs `pip install -e libs/grounding -e libs/appcore fpdf2 python-docx`; add `EMBEDDING_PROVIDER=bge` + `"libs/grounding[bge]"` for real semantic retrieval):
+```bash
+python scripts/run_demo.py --export      # prints a grounded, cited draft; writes _exports/observation.{pdf,docx}
 ```
 
 ## Run the full stack locally
@@ -131,8 +136,8 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Plan / architecture / schema | ✅ ([docs/architecture.md](docs/architecture.md)) |
-| 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ **you are here** |
-| 2 | Review UI + export + audit trail | ⬜ next |
+| 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ |
+| 2 | Review + export + audit trail | 🟡 backend done (export PDF/DOCX, review/version/export-gate API, audit); review **UI** next |
 | 3 | Evaluation + guardrail harness in CI | 🟡 seeded ([evals/](evals/)) |
 | 4 | Multi-tenancy, auth, roles, pseudonymisation/consent enforcement | ⬜ |
 | 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |

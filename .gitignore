@@ -38,3 +38,4 @@ Thumbs.db
 *.sqlite
 *.db
 /data/_generated/
+_exports/

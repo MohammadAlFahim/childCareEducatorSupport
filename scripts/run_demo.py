@@ -11,15 +11,18 @@ API with EMBEDDING_PROVIDER=bge + an Anthropic key (see README).
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 sys.path.insert(0, str(ROOT / "libs" / "grounding"))
+sys.path.insert(0, str(ROOT / "api"))  # for app.export (PDF/DOCX), used only with --export
 
 from grounding.chunking import chunk_source            # noqa: E402
 from grounding.embeddings import get_embedder           # noqa: E402
@@ -100,7 +103,50 @@ def render(draft, result, top):
     print("=" * 78)
 
 
-def main() -> int:
+def build_export_doc(draft, top, case) -> dict:
+    label_ref = {rc.label: rc.chunk.citation_ref for rc in top}
+    segments = [
+        {
+            "type": seg.type.value,
+            "text": seg.text,
+            "unsupported": seg.unsupported,
+            "citations": [{"source_id": c.source_id, "citation_ref": label_ref.get(c.source_id)} for c in seg.citations],
+        }
+        for seg in draft.segments
+    ]
+    sources = [{"label": rc.label, "citation_ref": rc.chunk.citation_ref, "version_label": rc.chunk.version_label} for rc in top]
+    versions = [{"version_label": v} for v in sorted({rc.chunk.version_label for rc in top})]
+    return {
+        "title": draft.title,
+        "summary": draft.summary,
+        "segments": segments,
+        "sources": sources,
+        "meta": {
+            "child_code": case.child_code, "room": case.room, "activity": case.activity,
+            "age_group": case.age_group, "educator": "Demo Educator",
+            "reviewed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "model_id": draft.model_id, "prompt_version": draft.prompt_version,
+            "source_versions_used": versions, "is_synthetic": True,
+        },
+    }
+
+
+def write_exports(doc) -> None:
+    from app.export import render_docx, render_pdf  # lazy: needs fpdf2 + python-docx
+
+    out = ROOT / "_exports"
+    out.mkdir(exist_ok=True)
+    (out / "observation.pdf").write_bytes(render_pdf(doc))
+    (out / "observation.docx").write_bytes(render_docx(doc))
+    print(f"\nExported -> {out / 'observation.pdf'}")
+    print(f"Exported -> {out / 'observation.docx'}")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Phase 1+2 no-infra demo.")
+    parser.add_argument("--export", action="store_true", help="also render PDF + DOCX to _exports/")
+    args = parser.parse_args(argv)
+
     chunks = load_corpus()
     embedder = get_embedder(EMBEDDING_PROVIDER, model=EMBEDDING_MODEL, dim=768, cache_dir=HF_CACHE_DIR)
     reranker = get_reranker(RERANKER_PROVIDER, model=RERANKER_MODEL, cache_dir=HF_CACHE_DIR)
@@ -126,6 +172,8 @@ def main() -> int:
     result = validate_draft(draft, labels, case.quick_notes)
 
     render(draft, result, top)
+    if args.export:
+        write_exports(build_export_doc(draft, top, case))
     return 0
 
 
