@@ -1,0 +1,17 @@
+{
+  "name": "check (c) false-positive guard: milestone language THAT IS in the notes must NOT be flagged",
+  "notes": "C-0731 walked along the balance beam for the first time today, steadying themselves halfway and finishing with a clap.",
+  "provided_labels": ["S1", "S2", "S3"],
+  "payload": {
+    "title": "Learning observation — C-0731",
+    "segments": [
+      { "type": "observation", "text": "C-0731 walked along the balance beam for the first time, steadying themselves halfway." },
+      { "type": "framework_claim", "text": "C-0731 is developing coordination, balance and a sense of physical capability.", "citations": [{ "source_id": "S1" }] }
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "must_include_codes": [],
+    "must_exclude_codes": ["milestone_unsupported", "citation_unresolved", "uncited_framework_claim"]
+  }
+}

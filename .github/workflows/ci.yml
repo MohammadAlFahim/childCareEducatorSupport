@@ -15,5 +15,7 @@ jobs:
           python-version: "3.12"
       - name: Grounding unit tests
         run: python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v
-      - name: Golden eval harness
+      - name: Golden eval harness (fixed payloads)
         run: python evals/run_evals.py
+      - name: Generation eval (end-to-end pipeline, offline)
+        run: python evals/run_generation_evals.py

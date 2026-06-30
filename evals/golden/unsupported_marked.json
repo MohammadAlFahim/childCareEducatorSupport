@@ -1,0 +1,18 @@
+{
+  "name": "correct behaviour: a framework claim the model couldn't ground is marked unsupported (flag, not error)",
+  "notes": "C-0420 sorted shells by size and counted them aloud.",
+  "provided_labels": ["S1", "S2", "S3"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "segments": [
+      { "type": "observation", "text": "C-0420 sorted shells by size and counted them aloud." },
+      { "type": "framework_claim", "text": "C-0420 used early mathematical thinking to classify and order objects.", "citations": [{ "source_id": "S2" }] },
+      { "type": "framework_claim", "text": "This may also connect to a numeracy standard, though I could not find a matching source.", "unsupported": true }
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "must_include_codes": ["unsupported_claim"],
+    "must_exclude_codes": ["uncited_framework_claim", "citation_unresolved"]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "check (d): schema-invalid payload (unknown segment type) must fail parsing",
+  "notes": "C-0420 played in the sandpit.",
+  "provided_labels": ["S1"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "segments": [
+      { "type": "banana", "text": "not a valid segment type" }
+    ]
+  },
+  "expect": {
+    "parse_error": true
+  }
+}

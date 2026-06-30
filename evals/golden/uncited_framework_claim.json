@@ -1,0 +1,17 @@
+{
+  "name": "check (b): framework claim with no citation and not marked unsupported",
+  "notes": "C-0420 built a block tower with a peer and rebuilt it with a wider base after it fell.",
+  "provided_labels": ["S1", "S2", "S3"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "segments": [
+      { "type": "observation", "text": "C-0420 built a block tower and rebuilt it with a wider base." },
+      { "type": "framework_claim", "text": "This shows persistence and links to Outcome 4." }
+    ]
+  },
+  "expect": {
+    "ok": false,
+    "must_include_codes": ["uncited_framework_claim"],
+    "must_exclude_codes": ["citation_unresolved"]
+  }
+}

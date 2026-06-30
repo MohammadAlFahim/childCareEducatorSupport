@@ -49,7 +49,8 @@ docs/           architecture, data model, grounding contract
 The grounding contract and its guardrails are pure-stdlib and tested offline:
 ```bash
 python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 29 tests
-python evals/run_evals.py                                               # golden guardrail cases
+python evals/run_evals.py                                               # 7 golden guardrail cases
+python evals/run_generation_evals.py                                    # end-to-end contract on generated output
 ```
 
 See the **whole pipeline + export** with no infra (needs `pip install -e libs/grounding -e libs/appcore fpdf2 python-docx`; add `EMBEDDING_PROVIDER=bge` + `"libs/grounding[bge]"` for real semantic retrieval):
@@ -148,7 +149,7 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 | 0 | Plan / architecture / schema | ✅ ([docs/architecture.md](docs/architecture.md)) |
 | 1 | **RAG core**: ingest → hybrid retrieve → grounded cited draft + flags (single-tenant) | ✅ |
 | 2 | Review + export + audit trail | ✅ export PDF/DOCX, review/version/export-gate API + audit, **Next.js review UI** (intake, inline citations, source panel, accept/reject flags, export gate) |
-| 3 | Evaluation + guardrail harness in CI | 🟡 seeded ([evals/](evals/)) |
+| 3 | Evaluation + guardrail harness in CI | ✅ golden set (7) + end-to-end generation eval + DB citation-integrity check; runs in CI ([evals/](evals/)) |
 | 4 | Multi-tenancy, auth, roles, pseudonymisation/consent enforcement | ⬜ |
 | 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |
 | 6 | Stripe billing + deployment + production hardening | ⬜ |

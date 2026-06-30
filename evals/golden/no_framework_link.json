@@ -1,0 +1,17 @@
+{
+  "name": "advisory flag: a draft with no cited framework link is surfaced (not blocking)",
+  "notes": "C-0420 stacked cups quietly at the table.",
+  "provided_labels": ["S1", "S2"],
+  "payload": {
+    "title": "Learning observation — C-0420",
+    "segments": [
+      { "type": "observation", "text": "C-0420 stacked cups quietly at the table." },
+      { "type": "next_step", "text": "Offer larger loose parts to extend stacking." }
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "must_include_codes": ["no_framework_link"],
+    "must_exclude_codes": ["citation_unresolved", "uncited_framework_claim"]
+  }
+}
