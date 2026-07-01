@@ -13,7 +13,7 @@ from pathlib import Path
 
 from appcore.db import set_tenant, to_vector_literal
 from grounding.lifecycle import accept_flag, apply_edit, can_export, reject_flag
-from grounding.prompt import PROMPT_VERSION, CaseInput
+from grounding.prompt import PROMPT_VERSION, CaseInput, retrieval_query
 from grounding.retrieval import finalize, fuse
 from grounding.schema import parse_draft
 from grounding.types import Draft, RetrievedChunk
@@ -109,6 +109,7 @@ def generate_grounded_draft(
     activity: str | None,
     age_group: str | None,
     created_by: str | None,
+    focus: str | None = None,
 ) -> dict:
     # 0. Tenant scope (RLS backstop) + children's-data gates.
     set_tenant(conn, service_id)
@@ -128,22 +129,25 @@ def generate_grounded_draft(
     except Exception:
         full_name = None  # encryption not configured / no identity — notes used as-is
     egress_notes = privacy.build_pseudonymous_notes(quick_notes, full_name, child_code)
+    case = CaseInput(
+        child_code=child_code, room=room, activity=activity, quick_notes=egress_notes,
+        age_group=age_group, document_type=document_type, focus=focus,
+    )
 
-    # 1. Retrieve over CURRENT framework versions (query stays in-system, pseudonymised).
-    query = " ".join(p for p in [activity, egress_notes] if p)
-    top = retrieve(conn, embedder, reranker, query=query, candidates=settings.retrieve_candidates, top_k=settings.rerank_top_k)
+    # 1. Retrieve over CURRENT framework versions, biased to the doc type (query stays in-system).
+    top = retrieve(conn, embedder, reranker, query=retrieval_query(case),
+                   candidates=settings.retrieve_candidates, top_k=settings.rerank_top_k)
     exemplars = repo.fetch_exemplars(conn, service_id)
 
     # 2. The single sanctioned egress (or the offline stub) — pseudonymised payload.
-    case = CaseInput(child_code=child_code, room=room, activity=activity, quick_notes=egress_notes, age_group=age_group)
     payload = generator.generate_observation(case, top, exemplars)
 
-    # 3. Parse to typed Draft (schema check), validate the grounding contract, enforce flags.
+    # 3. Parse to typed Draft (schema check), validate the grounding contract + completeness, enforce flags.
     draft = parse_draft(payload, model_id=generator.model_id, prompt_version=PROMPT_VERSION)
     provided_labels = [rc.label for rc in top]
-    first_pass = validate_draft(draft, provided_labels, quick_notes)
+    first_pass = validate_draft(draft, provided_labels, egress_notes, document_type=document_type)
     draft = enforce_unsupported(draft, first_pass)
-    result = validate_draft(draft, provided_labels, quick_notes)
+    result = validate_draft(draft, provided_labels, egress_notes, document_type=document_type)
 
     # 4. Build provenance + response.
     label_map = {rc.label: {

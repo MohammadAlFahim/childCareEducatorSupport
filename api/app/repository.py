@@ -385,6 +385,46 @@ def set_consent(conn, *, service_id: str, child_id: str, ctype: str, status: str
                     (status, child_id, service_id))
 
 
+# ── Phase 5: admin / observability ───────────────────────────────────────────
+def list_sources(conn) -> list[dict]:
+    """Framework/regulation documents with their versions (active/superseded) and chunk counts —
+    shows source versioning at a glance. Sources are global, not tenant data."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT sd.doc_type, sd.name, sd.is_synthetic, sv.version_label, sv.status,
+                   sv.effective_date, count(sc.id) AS chunks
+            FROM source_documents sd
+            JOIN source_versions sv ON sv.source_document_id = sd.id
+            LEFT JOIN source_chunks sc ON sc.source_version_id = sv.id
+            GROUP BY sd.id, sd.doc_type, sd.name, sd.is_synthetic, sv.id, sv.version_label, sv.status, sv.effective_date
+            ORDER BY sd.doc_type, sv.status, sv.version_label
+            """
+        )
+        out = []
+        for doc_type, name, is_synth, version, status, eff, chunks in cur.fetchall():
+            out.append({
+                "doc_type": doc_type, "name": name, "is_synthetic": is_synth,
+                "version_label": version, "status": status,
+                "effective_date": eff.isoformat() if eff else None, "chunks": chunks,
+            })
+        return out
+
+
+def list_audit(conn, service_id: str, limit: int = 100) -> list[dict]:
+    """Recent audit-log entries for a service (PII-free by policy — ids/actions/counts only)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT action, entity_type, entity_id::text, metadata, occurred_at "
+            "FROM audit_log WHERE service_id = %s ORDER BY occurred_at DESC LIMIT %s",
+            (service_id, limit),
+        )
+        return [
+            {"action": a, "entity_type": et, "entity_id": eid, "metadata": md, "occurred_at": ts.isoformat()}
+            for a, et, eid, md, ts in cur.fetchall()
+        ]
+
+
 def get_draft(conn, draft_id: str, service_id: str) -> dict | None:
     with conn.cursor() as cur:
         cur.execute(

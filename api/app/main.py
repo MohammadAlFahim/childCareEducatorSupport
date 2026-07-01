@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from appcore.db import connect, set_tenant
 from appcore.settings import get_settings
+from grounding.prompt import DOC_SPECS
 
 from . import privacy
 from . import repository as repo
@@ -65,8 +66,9 @@ def health() -> dict:
     s = app.state.settings
     return {
         "status": "ok",
-        "phase": 4,
+        "phase": 5,
         "auth_mode": os.environ.get("AUTH_MODE", "jwt"),
+        "document_types": list(DOC_SPECS),
         "embedding_model": app.state.embedder.model_id,
         "reranker": app.state.reranker.model_id,
         "generator": app.state.generator.model_id,
@@ -203,7 +205,7 @@ def create_draft(req: CreateDraftRequest, ctx: AuthContext = Depends(get_auth)) 
                 conn, s, app.state.embedder, app.state.reranker, app.state.generator,
                 service_id=ctx.service_id, document_type=req.document_type, child_id=req.child_id,
                 quick_notes=req.quick_notes, room=req.room, activity=req.activity,
-                age_group=req.age_group, created_by=ctx.user_id,
+                age_group=req.age_group, created_by=ctx.user_id, focus=req.focus,
             )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
@@ -252,3 +254,21 @@ def export_draft(draft_id: str, req: ExportRequest, ctx: AuthContext = Depends(g
         raise HTTPException(status_code=404, detail="draft not found")
     except service.ExportGateError as exc:
         raise HTTPException(status_code=409, detail={"error": "not ready to export", "reasons": exc.reasons})
+
+
+# ── Admin / observability (director-only) ────────────────────────────────────
+@app.get("/admin/sources")
+def admin_sources(ctx: AuthContext = Depends(get_auth)) -> dict:
+    """Framework/regulation documents + versions (active/superseded) + chunk counts."""
+    require_role(ctx, OWNER_DIRECTOR)
+    with connect(app.state.settings) as conn:
+        return {"sources": repo.list_sources(conn)}
+
+
+@app.get("/admin/audit")
+def admin_audit(limit: int = 100, ctx: AuthContext = Depends(get_auth)) -> dict:
+    """Recent audit-log entries for your service (PII-free: ids, actions, counts)."""
+    require_role(ctx, OWNER_DIRECTOR)
+    with connect(app.state.settings) as conn:
+        set_tenant(conn, ctx.service_id)
+        return {"audit": repo.list_audit(conn, ctx.service_id, min(limit, 500))}

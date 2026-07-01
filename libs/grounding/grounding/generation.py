@@ -14,7 +14,7 @@ import re
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from .prompt import CaseInput, SYSTEM_PROMPT, build_user_message
+from .prompt import CaseInput, build_user_message, get_spec, system_prompt
 from .schema import TOOL_DESCRIPTION, TOOL_INPUT_SCHEMA, TOOL_NAME
 from .types import RetrievedChunk
 
@@ -64,8 +64,9 @@ class StubGenerator:
                 "text": "Offer further opportunities that extend on what was observed, and document the child's response.",
             }
         )
+        spec = get_spec(case.document_type)
         return {
-            "title": f"Learning observation — {case.child_code}",
+            "title": f"{spec.title} — {case.child_code}",
             "summary": observation_text[:160],
             "segments": segments,
         }
@@ -95,7 +96,7 @@ class AnthropicGenerator:
         resp = client.messages.create(
             model=self.model_id,
             max_tokens=self.max_tokens,
-            system=SYSTEM_PROMPT,
+            system=system_prompt(get_spec(case.document_type)),
             tools=[
                 {
                     "name": TOOL_NAME,

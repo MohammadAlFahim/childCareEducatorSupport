@@ -55,7 +55,9 @@ python evals/run_generation_evals.py                                    # end-to
 
 See the **whole pipeline + export** with no infra (needs `pip install -e libs/grounding -e libs/appcore fpdf2 python-docx`; add `EMBEDDING_PROVIDER=bge` + `"libs/grounding[bge]"` for real semantic retrieval):
 ```bash
-python scripts/run_demo.py --export      # prints a grounded, cited draft; writes _exports/observation.{pdf,docx}
+python scripts/run_demo.py --export      # learning observation; writes _exports/observation.{pdf,docx}
+python scripts/run_demo.py --doc-type incident_record   # incident record (Reg 87); completeness flags
+python scripts/run_demo.py --doc-type qip_section       # QIP section mapped to an NQS Quality Area
 ```
 
 ## Run the full stack locally
@@ -151,7 +153,7 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 | 2 | Review + export + audit trail | ✅ export PDF/DOCX, review/version/export-gate API + audit, **Next.js review UI** (intake, inline citations, source panel, accept/reject flags, export gate) |
 | 3 | Evaluation + guardrail harness in CI | ✅ golden set (7) + end-to-end generation eval + DB citation-integrity check; runs in CI ([evals/](evals/)) |
 | 4 | Auth + multi-tenancy + roles + pseudonymisation/consent | ✅ JWT auth + services/invites/roles, RLS + app-layer isolation, encrypted identity, **consent-gated + pseudonymised** generation (live multi-tenant run needs Postgres) |
-| 5 | Source versioning + Incident/QIP doc types + admin/observability | ⬜ |
+| 5 | Source versioning + Incident/QIP doc types + admin/observability | ✅ 3 document types (observation, incident record, QIP section) w/ per-type prompts + completeness guardrails; `/admin/sources` (versions) + `/admin/audit` |
 | 6 | Stripe billing + deployment + production hardening | ⬜ |
 
 ## Decisions still pending your sign-off (reserved per brief rule #4)

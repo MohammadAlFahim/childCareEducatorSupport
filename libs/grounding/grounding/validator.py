@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from .prompt import get_spec
 from .types import (
     Draft,
     DraftSegment,
@@ -121,8 +122,9 @@ def validate_draft(
     draft: Draft,
     provided_labels: Iterable[str],
     notes: str,
+    document_type: str = "observation",
 ) -> ValidationResult:
-    """Validate a generated draft against the grounding contract."""
+    """Validate a generated draft against the grounding contract (+ doc-type completeness)."""
     result = ValidationResult()
     labels = set(provided_labels)
 
@@ -196,6 +198,18 @@ def validate_draft(
             Severity.FLAG,
             "Draft makes no cited link to any learning framework or quality standard.",
         )
+
+    # (5) document-type completeness: required fields present in the draft text (non-blocking flags).
+    spec = get_spec(document_type)
+    if spec.required_fields:
+        all_text = " ".join(s.text for s in draft.segments).lower()
+        for label, keywords in spec.required_fields:
+            if not any(k in all_text for k in keywords):
+                result.add(
+                    "missing_field",
+                    Severity.FLAG,
+                    f"Record may be missing {label} — educator to confirm/complete.",
+                )
 
     return result
 

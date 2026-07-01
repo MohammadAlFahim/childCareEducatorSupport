@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "api"))  # for app.export (PDF/DOCX), used only wi
 from grounding.chunking import chunk_source            # noqa: E402
 from grounding.embeddings import get_embedder           # noqa: E402
 from grounding.generation import StubGenerator          # noqa: E402
-from grounding.prompt import PROMPT_VERSION, CaseInput  # noqa: E402
+from grounding.prompt import PROMPT_VERSION, CaseInput, retrieval_query  # noqa: E402
 from grounding.rerank import get_reranker               # noqa: E402
 from grounding.retrieval import finalize, fuse          # noqa: E402
 from grounding.schema import parse_draft                # noqa: E402
@@ -62,7 +62,7 @@ def load_corpus() -> dict[str, SourceChunk]:
 def retrieve(chunks, embedder, reranker, case, top_k=6, candidates=20):
     ids = list(chunks)
     doc_vecs = embedder.embed_documents([chunks[c].content for c in ids])
-    query = f"{case.activity} {case.quick_notes}"
+    query = retrieval_query(case)
     qv = embedder.embed_query(query)
     dense = sorted(ids, key=lambda c: sum(a * b for a, b in zip(qv, doc_vecs[ids.index(c)])), reverse=True)[:candidates]
     q_terms = set(_WORD.findall(query.lower()))
@@ -131,19 +131,42 @@ def build_export_doc(draft, top, case) -> dict:
     }
 
 
-def write_exports(doc) -> None:
+def write_exports(doc, name: str) -> None:
     from app.export import render_docx, render_pdf  # lazy: needs fpdf2 + python-docx
 
     out = ROOT / "_exports"
     out.mkdir(exist_ok=True)
-    (out / "observation.pdf").write_bytes(render_pdf(doc))
-    (out / "observation.docx").write_bytes(render_docx(doc))
-    print(f"\nExported -> {out / 'observation.pdf'}")
-    print(f"Exported -> {out / 'observation.docx'}")
+    (out / f"{name}.pdf").write_bytes(render_pdf(doc))
+    (out / f"{name}.docx").write_bytes(render_docx(doc))
+    print(f"\nExported -> {out / (name + '.pdf')}")
+    print(f"Exported -> {out / (name + '.docx')}")
+
+
+# One sample per document type. Incident omits parent notification and QIP omits a concrete goal,
+# so the doc-type completeness guardrails visibly fire.
+SAMPLE_CASES = {
+    "observation": CaseInput(
+        child_code="C-0420", room="Possums", activity="Indoor block play", age_group="3-5 years",
+        quick_notes=("Built a tall block tower with a peer. It fell over. Said it needs to be fatter at the "
+                     "bottom, rebuilt it with a wider base, then invited a friend to add a roof."),
+        document_type="observation"),
+    "incident_record": CaseInput(
+        child_code="C-0731", room="Joeys", activity="Outdoor play", age_group="2-3 years",
+        quick_notes=("At about 10:30am during outdoor play, C-0731 tripped on the path and grazed their left "
+                     "knee. The educator cleaned the graze and comforted C-0731."),
+        document_type="incident_record"),
+    "qip_section": CaseInput(
+        child_code="(service-level)", room=None, activity="Service self-assessment", age_group=None,
+        quick_notes=("Educators plan weekly experiences from children's interests and document learning, but "
+                     "planning routines are inconsistent across rooms."),
+        document_type="qip_section", focus="Quality Area 1"),
+}
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Phase 1+2 no-infra demo.")
+    parser = argparse.ArgumentParser(description="No-infra demo across all document types.")
+    parser.add_argument("--doc-type", choices=list(SAMPLE_CASES), default="observation")
+    parser.add_argument("--focus", default=None, help="e.g. 'Quality Area 2' for qip_section")
     parser.add_argument("--export", action="store_true", help="also render PDF + DOCX to _exports/")
     args = parser.parse_args(argv)
 
@@ -153,13 +176,10 @@ def main(argv=None) -> int:
     print(f"Loaded {len(chunks)} chunks from the SYNTHETIC corpus.")
     print(f"embedder={embedder.model_id}  reranker={reranker.model_id}\n")
 
-    case = CaseInput(
-        child_code="C-0420", room="Possums", activity="Indoor block play", age_group="3-5 years",
-        quick_notes=(
-            "Built a tall block tower with a peer. It fell over. Said it needs to be fatter at the "
-            "bottom, rebuilt it with a wider base, then invited a friend to add a roof."
-        ),
-    )
+    case = SAMPLE_CASES[args.doc_type]
+    if args.focus:
+        case.focus = args.focus
+    print(f"DOCUMENT TYPE: {case.document_type}" + (f"  FOCUS: {case.focus}" if case.focus else ""))
     print(f"CASE: child={case.child_code}, activity={case.activity!r}")
     print(f"NOTES: {case.quick_notes}\n")
 
@@ -167,13 +187,13 @@ def main(argv=None) -> int:
     payload = StubGenerator().generate_observation(case, top)
     draft = parse_draft(payload, model_id="stub-generator", prompt_version=PROMPT_VERSION)
     labels = [rc.label for rc in top]
-    first = validate_draft(draft, labels, case.quick_notes)
+    first = validate_draft(draft, labels, case.quick_notes, document_type=case.document_type)
     draft = enforce_unsupported(draft, first)
-    result = validate_draft(draft, labels, case.quick_notes)
+    result = validate_draft(draft, labels, case.quick_notes, document_type=case.document_type)
 
     render(draft, result, top)
     if args.export:
-        write_exports(build_export_doc(draft, top, case))
+        write_exports(build_export_doc(draft, top, case), case.document_type)
     return 0
 
 

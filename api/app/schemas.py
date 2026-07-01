@@ -11,7 +11,8 @@ class CreateDraftRequest(BaseModel):
     room: str | None = Field(None, examples=["Possums"])
     activity: str | None = Field(None, examples=["Indoor block play"])
     age_group: str | None = Field(None, examples=["3-5 years"])
-    document_type: str = "observation"
+    document_type: str = Field("observation", description="observation | incident_record | qip_section")
+    focus: str | None = Field(None, description="For qip_section: the target NQS Quality Area, e.g. 'Quality Area 2'.")
 
 
 class CreateServiceRequest(BaseModel):
