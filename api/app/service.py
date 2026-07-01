@@ -20,6 +20,7 @@ from grounding.types import Draft, RetrievedChunk
 from grounding.validator import enforce_unsupported, validate_draft
 
 from . import export as export_engine
+from . import plans
 from . import privacy
 from . import repository as repo
 
@@ -111,8 +112,16 @@ def generate_grounded_draft(
     created_by: str | None,
     focus: str | None = None,
 ) -> dict:
-    # 0. Tenant scope (RLS backstop) + children's-data gates.
+    # 0. Tenant scope (RLS backstop) + plan gating + children's-data gates.
     set_tenant(conn, service_id)
+    period = plans.current_period()
+    sub = repo.get_subscription(conn, service_id) or {}
+    entitlement = plans.Entitlement(
+        plan=plans.plan_for(sub.get("plan")), status=sub.get("status", "trialing"),
+        seats=sub.get("seats", 3), generations_used=repo.get_usage(conn, service_id, period),
+    )
+    plans.check_can_generate(entitlement)  # raises BillingError -> HTTP 402
+
     child = repo.get_child(conn, service_id=service_id, child_id=child_id)
     if not child:
         raise LookupError("child not found in this service")
@@ -193,6 +202,7 @@ def generate_grounded_draft(
         if c.get("chunk_id")
     ]
     repo.insert_draft_citations(conn, draft_id, citation_rows)
+    repo.increment_usage(conn, service_id, period)  # meter the generation against the plan limit
     repo.insert_audit(
         conn, service_id=service_id, actor=created_by, action="draft.created",
         entity_type="draft", entity_id=draft_id,

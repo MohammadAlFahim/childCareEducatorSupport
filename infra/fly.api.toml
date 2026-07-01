@@ -1,0 +1,36 @@
+# Fly.io config for the API — Sydney region (Australian data residency for processing).
+#   fly launch --config infra/fly.api.toml --dockerfile infra/Dockerfile.api --no-deploy
+#   fly secrets set DATABASE_URL=... ANTHROPIC_API_KEY=... SUPABASE_JWT_SECRET=... IDENTITY_ENC_KEY=... \
+#                   STRIPE_SECRET_KEY=... STRIPE_WEBHOOK_SECRET=... WEB_ORIGINS=https://app.example.com
+#   fly deploy --config infra/fly.api.toml
+
+app = "childcare-api"
+primary_region = "syd"
+
+[build]
+  dockerfile = "Dockerfile.api"
+
+[env]
+  AUTH_MODE = "jwt"
+  EMBEDDING_PROVIDER = "bge"
+  RERANKER_PROVIDER = "bge"
+  LLM_PROVIDER = "anthropic"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "3s"
+
+[[vm]]
+  # Local embedding + reranker models need memory; size up for production load.
+  memory = "2gb"
+  cpu_kind = "shared"
+  cpus = 2

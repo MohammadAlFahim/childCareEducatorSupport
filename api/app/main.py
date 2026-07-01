@@ -16,13 +16,15 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from appcore.db import connect, set_tenant
 from appcore.settings import get_settings
 from grounding.prompt import DOC_SPECS
 
+from . import billing
+from . import plans
 from . import privacy
 from . import repository as repo
 from . import service
@@ -30,6 +32,7 @@ from .auth import EDUCATOR, OWNER_DIRECTOR, AuthContext, get_auth, get_user_id, 
 from .logging_config import configure_logging, request_log_middleware
 from .schemas import (
     AcceptInviteRequest,
+    CheckoutRequest,
     ConsentRequest,
     CreateChildRequest,
     CreateDraftRequest,
@@ -118,6 +121,13 @@ def create_invitation(req: InviteRequest, ctx: AuthContext = Depends(get_auth)) 
     token = secrets.token_urlsafe(24)
     expires = datetime.now(timezone.utc) + timedelta(days=7)
     with connect(app.state.settings) as conn:
+        sub = repo.get_subscription(conn, ctx.service_id) or {}
+        ent = plans.Entitlement(plan=plans.plan_for(sub.get("plan")), status=sub.get("status", "trialing"),
+                                seats=sub.get("seats", 3), generations_used=0)
+        try:
+            plans.check_can_add_seat(ent, repo.count_active_members(conn, ctx.service_id))
+        except plans.BillingError as exc:
+            raise HTTPException(status_code=402, detail={"error": "seat limit", "message": str(exc)})
         inv_id = repo.create_invitation(conn, service_id=ctx.service_id, email=req.email, role=req.role,
                                         token=token, invited_by=ctx.user_id, expires_at=expires)
         repo.insert_audit(conn, service_id=ctx.service_id, actor=ctx.user_id, action="invitation.created",
@@ -211,6 +221,8 @@ def create_draft(req: CreateDraftRequest, ctx: AuthContext = Depends(get_auth)) 
         raise HTTPException(status_code=404, detail=str(exc))
     except privacy.ConsentError as exc:
         raise HTTPException(status_code=409, detail={"error": "consent required", "message": str(exc)})
+    except plans.BillingError as exc:
+        raise HTTPException(status_code=402, detail={"error": "plan limit", "message": str(exc)})
 
 
 @app.get("/drafts/{draft_id}")
@@ -272,3 +284,82 @@ def admin_audit(limit: int = 100, ctx: AuthContext = Depends(get_auth)) -> dict:
     with connect(app.state.settings) as conn:
         set_tenant(conn, ctx.service_id)
         return {"audit": repo.list_audit(conn, ctx.service_id, min(limit, 500))}
+
+
+# ── Billing (Stripe) ─────────────────────────────────────────────────────────
+def _origin() -> str:
+    return _origins[0]
+
+
+@app.get("/billing")
+def billing_status(ctx: AuthContext = Depends(get_auth)) -> dict:
+    """Current plan, subscription status, seats, and this period's usage vs limits."""
+    with connect(app.state.settings) as conn:
+        sub = repo.get_subscription(conn, ctx.service_id) or {}
+        period = plans.current_period()
+        used = repo.get_usage(conn, ctx.service_id, period)
+        members = repo.count_active_members(conn, ctx.service_id)
+    plan = plans.plan_for(sub.get("plan"))
+    return {
+        "plan": plan.key, "plan_name": plan.name, "status": sub.get("status", "trialing"),
+        "period": period, "generations_used": used, "generation_limit": plan.monthly_generation_limit,
+        "seats_used": members, "seat_limit": min(sub.get("seats", plan.seat_limit), plan.seat_limit),
+        "billing_mode": billing.get_billing().mode,
+    }
+
+
+@app.post("/billing/checkout")
+def billing_checkout(req: CheckoutRequest, ctx: AuthContext = Depends(get_auth)) -> dict:
+    """Create a Stripe Checkout session to subscribe/upgrade (director only)."""
+    require_role(ctx, OWNER_DIRECTOR)
+    client = billing.get_billing()
+    plan = plans.plan_for(req.plan)
+    price_id = plans.price_id_for(plan)
+    if client.mode == "live" and not price_id:
+        raise HTTPException(status_code=400, detail=f"no Stripe price configured for plan '{plan.key}'")
+    with connect(app.state.settings) as conn:
+        sub = repo.get_subscription(conn, ctx.service_id) or {}
+        customer_id = sub.get("stripe_customer_id")
+        if not customer_id:
+            email = repo.get_user_email(conn, ctx.user_id) or "owner@example.com"
+            customer_id = client.create_customer(email=email, service_id=ctx.service_id)["id"]
+            repo.set_stripe_customer(conn, ctx.service_id, customer_id)
+            conn.commit()
+        seats = max(repo.count_active_members(conn, ctx.service_id), 1)
+    session = client.create_checkout_session(
+        customer_id=customer_id, price_id=price_id, seats=seats,
+        success_url=f"{_origin()}/billing?status=success", cancel_url=f"{_origin()}/billing?status=cancel",
+        metadata={"service_id": ctx.service_id, "plan": plan.key},
+    )
+    return {"url": session["url"], "mode": client.mode}
+
+
+@app.post("/billing/portal")
+def billing_portal(ctx: AuthContext = Depends(get_auth)) -> dict:
+    """Create a Stripe customer-portal session to manage billing (director only)."""
+    require_role(ctx, OWNER_DIRECTOR)
+    client = billing.get_billing()
+    with connect(app.state.settings) as conn:
+        sub = repo.get_subscription(conn, ctx.service_id) or {}
+        customer_id = sub.get("stripe_customer_id")
+    if not customer_id:
+        raise HTTPException(status_code=400, detail="no billing customer yet — start a checkout first")
+    session = client.create_portal_session(customer_id=customer_id, return_url=f"{_origin()}/billing")
+    return {"url": session["url"], "mode": client.mode}
+
+
+@app.post("/billing/webhook")
+async def billing_webhook(request: Request) -> dict:
+    """Stripe webhook — verifies the signature and syncs entitlements. No auth (Stripe-signed)."""
+    payload = await request.body()
+    sig = request.headers.get("stripe-signature")
+    secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
+    client = billing.get_billing()
+    try:
+        event = client.construct_event(payload, sig, secret)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"invalid webhook: {exc}")
+    with connect(app.state.settings) as conn:
+        summary = billing.apply_webhook_event(conn, event)
+        conn.commit()
+    return {"status": "ok", "summary": summary}

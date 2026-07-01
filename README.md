@@ -48,7 +48,7 @@ docs/           architecture, data model, grounding contract
 ## Quick check — grounding tests (zero setup, no Docker, no network)
 The grounding contract and its guardrails are pure-stdlib and tested offline:
 ```bash
-python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 29 tests
+python -m unittest discover -s libs/grounding/tests -p "test_*.py" -v   # 36 tests
 python evals/run_evals.py                                               # 7 golden guardrail cases
 python evals/run_generation_evals.py                                    # end-to-end contract on generated output
 ```
@@ -154,7 +154,7 @@ curl -s localhost:8000/drafts -H 'content-type: application/json' -d '{
 | 3 | Evaluation + guardrail harness in CI | ✅ golden set (7) + end-to-end generation eval + DB citation-integrity check; runs in CI ([evals/](evals/)) |
 | 4 | Auth + multi-tenancy + roles + pseudonymisation/consent | ✅ JWT auth + services/invites/roles, RLS + app-layer isolation, encrypted identity, **consent-gated + pseudonymised** generation (live multi-tenant run needs Postgres) |
 | 5 | Source versioning + Incident/QIP doc types + admin/observability | ✅ 3 document types (observation, incident record, QIP section) w/ per-type prompts + completeness guardrails; `/admin/sources` (versions) + `/admin/audit` |
-| 6 | Stripe billing + deployment + production hardening | ⬜ |
+| 6 | Stripe billing + deployment + production hardening | ✅ per-seat plans + trial, Checkout/portal/webhook, plan-gated generation + seats (402), usage metering; Docker/Fly configs + [hardening checklist](docs/production-hardening.md). Live Stripe needs test keys; mock billing runs offline |
 
 ## Decisions still pending your sign-off (reserved per brief rule #4)
 Phase 4 is built on the **Supabase-shaped assumption** (JWT auth + Postgres RLS) against local

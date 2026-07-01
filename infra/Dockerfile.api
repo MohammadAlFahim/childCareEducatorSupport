@@ -1,0 +1,15 @@
+# API image (build context = repo root):  docker build -f infra/Dockerfile.api -t childcare-api .
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 HF_CACHE_DIR=/models
+WORKDIR /app
+
+# Local, in-system models (bge) + Anthropic + web deps. Editable installs of the shared libs.
+COPY libs/ /app/libs/
+COPY api/ /app/api/
+RUN pip install --upgrade pip \
+ && pip install -e "libs/grounding[bge,anthropic]" -e libs/appcore -r api/requirements.txt
+
+EXPOSE 8000
+# Runs under a non-owner DB role (set DATABASE_URL to app_rw) so RLS applies. See docs/production-hardening.md
+CMD ["uvicorn", "app.main:app", "--app-dir", "api", "--host", "0.0.0.0", "--port", "8000"]

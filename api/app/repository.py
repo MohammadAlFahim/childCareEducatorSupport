@@ -248,6 +248,13 @@ def upsert_user(conn, *, user_id: str, email: str, display_name: str | None) -> 
         )
 
 
+def get_user_email(conn, user_id: str) -> str | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT email FROM users WHERE id = %s", (user_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
 def bootstrap_service(conn, *, name: str, slug: str, owner_user_id: str, owner_email: str) -> str:
     with conn.cursor() as cur:
         cur.execute("INSERT INTO services (name, slug) VALUES (%s,%s) RETURNING id::text", (name, slug))
@@ -258,6 +265,7 @@ def bootstrap_service(conn, *, name: str, slug: str, owner_user_id: str, owner_e
             "INSERT INTO memberships (user_id, service_id, role, status) VALUES (%s,%s,'owner_director','active')",
             (owner_user_id, service_id),
         )
+    ensure_subscription(conn, service_id)  # start on a free trial
     return service_id
 
 
@@ -383,6 +391,79 @@ def set_consent(conn, *, service_id: str, child_id: str, ctype: str, status: str
         )
         cur.execute("UPDATE children SET consent_status = %s WHERE id = %s AND service_id = %s",
                     (status, child_id, service_id))
+
+
+# ── Phase 6: billing ─────────────────────────────────────────────────────────
+def ensure_subscription(conn, service_id: str, *, plan: str = "trial", seats: int = 3, trial_days: int = 14) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    trial_end = datetime.now(timezone.utc) + timedelta(days=trial_days)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO subscriptions (service_id, plan, status, seats, trial_end) "
+            "VALUES (%s,%s,'trialing',%s,%s) ON CONFLICT (service_id) DO NOTHING",
+            (service_id, plan, seats, trial_end),
+        )
+
+
+def get_subscription(conn, service_id: str) -> dict | None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT plan, status, seats, stripe_customer_id, stripe_subscription_id, current_period_end "
+            "FROM subscriptions WHERE service_id = %s",
+            (service_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        keys = ["plan", "status", "seats", "stripe_customer_id", "stripe_subscription_id", "current_period_end"]
+        return dict(zip(keys, row))
+
+
+def get_usage(conn, service_id: str, period: str) -> int:
+    with conn.cursor() as cur:
+        cur.execute("SELECT generations_used FROM usage_counters WHERE service_id = %s AND period = %s", (service_id, period))
+        row = cur.fetchone()
+        return row[0] if row else 0
+
+
+def increment_usage(conn, service_id: str, period: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO usage_counters (service_id, period, generations_used) VALUES (%s,%s,1) "
+            "ON CONFLICT (service_id, period) DO UPDATE SET generations_used = usage_counters.generations_used + 1",
+            (service_id, period),
+        )
+
+
+def count_active_members(conn, service_id: str) -> int:
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM memberships WHERE service_id = %s AND status = 'active'", (service_id,))
+        return cur.fetchone()[0]
+
+
+def set_stripe_customer(conn, service_id: str, customer_id: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE subscriptions SET stripe_customer_id = %s, updated_at = now() WHERE service_id = %s",
+                    (customer_id, service_id))
+
+
+def service_by_customer(conn, customer_id: str) -> str | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT service_id::text FROM subscriptions WHERE stripe_customer_id = %s", (customer_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
+def update_subscription_by_customer(conn, *, customer_id: str, plan: str, status: str, seats: int,
+                                    stripe_subscription_id: str | None, current_period_end) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE subscriptions SET plan=%s, status=%s, seats=%s, stripe_subscription_id=%s, "
+            "current_period_end=%s, updated_at=now() WHERE stripe_customer_id=%s",
+            (plan, status, seats, stripe_subscription_id, current_period_end, customer_id),
+        )
+        return cur.rowcount
 
 
 # ── Phase 5: admin / observability ───────────────────────────────────────────

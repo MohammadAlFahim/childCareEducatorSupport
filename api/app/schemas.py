@@ -47,6 +47,10 @@ class ConsentRequest(BaseModel):
     type: str = Field("documentation", description="documentation | media | ...")
 
 
+class CheckoutRequest(BaseModel):
+    plan: str = Field("starter", description="starter | pro")
+
+
 class RetrieveRequest(BaseModel):
     query: str
     top_k: int | None = None

@@ -1,0 +1,16 @@
+# Ingestion worker image (build context = repo root):
+#   docker build -f infra/Dockerfile.worker -t childcare-worker .
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 HF_CACHE_DIR=/models
+WORKDIR /app
+
+COPY libs/ /app/libs/
+COPY worker/ /app/worker/
+COPY data/ /app/data/
+RUN pip install --upgrade pip \
+ && pip install -e "libs/grounding[bge]" -e libs/appcore
+
+# Ingest the corpus. In production, run on demand or on a schedule (the framework/reg sources
+# change rarely); replace /app/data with the real published documents first.
+CMD ["python", "worker/run_ingest.py"]
